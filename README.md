@@ -54,7 +54,7 @@ Vite proxies `/api/*` to `http://127.0.0.1:8000`, so the browser sees a single o
 
 ### Database settings
 
-`api/config.php` reads `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS` from the environment. The defaults are `127.0.0.1`, `qcu_library`, `root` and an empty password, which match a stock XAMPP install.
+Copy `.env.example` to `.env` in the project root (`copy .env.example .env`). `api/config.php` loads it through `api/env.php` and needs `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASS` to be present. Empty values fall back to `127.0.0.1`, `qcu_library`, `root` and an empty password, which match a stock XAMPP install. Real server environment variables override `.env`. `.env` is git-ignored and `.htaccess` blocks web access to it. Never commit it.
 
 ## Scripts
 

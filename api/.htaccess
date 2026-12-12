@@ -1,0 +1,4 @@
+# Deny web access to dotfiles (.env, .htaccess)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

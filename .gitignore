@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets: keep real settings out of git; only the template is committed
+.env
+.env.*
+!.env.example

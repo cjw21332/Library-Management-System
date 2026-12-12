@@ -7,6 +7,15 @@ date_default_timezone_set('Asia/Manila');
 
 header('Content-Type: application/json; charset=utf-8');
 
+// Settings come from .env (see .env.example) or real server env vars; no secrets live in code.
+require __DIR__ . '/env.php';
+foreach (['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASS'] as $key) {
+    if (getenv($key) === false) { // empty is allowed (XAMPP has no root password); absent is not
+        error_log("Missing required setting $key: copy .env.example to .env");
+        fail("Server is not configured: missing $key in .env", 500);
+    }
+}
+
 define('SESSION_TIMEOUT', 1800);       // 30 minutes idle
 define('MAX_LOGIN_ATTEMPTS', 5);
 define('LOGIN_COOLDOWN', 900);         // 15 minutes lockout

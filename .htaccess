@@ -1,0 +1,5 @@
+# Deny web access to dotfiles (.env, .git, .htaccess)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.git
