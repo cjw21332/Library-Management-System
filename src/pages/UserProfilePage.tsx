@@ -1,167 +1,154 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { User, Phone, Book, Calendar, Loader, Save } from 'lucide-react';
-import axios from 'axios';
+import { useEffect, useState } from 'react';
+import { KeyRound, Phone, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, ErrorState, PageHeader, PasswordField, Spinner, TextField } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { api, errorMessage } from '../lib/api';
+import { fmtDate, fullName } from '../lib/format';
+import { useLoad } from '../lib/useLoad';
 
-interface UserProfile {
-  student_id: string;
-  first_name: string;
-  middle_name: string | null;
-  last_name: string;
-  course: string;
-  year_level: number;
-  contact_number: string;
-}
+const NAME = /^[\p{L} .'-]+$/u;
+const PHONE = /^(09\d{9}|\+639\d{9})$/;
+const courses = ['BS Information Technology', 'BS Computer Science', 'BS Information Systems', 'BS Accountancy', 'BS Entrepreneurship',
+  'BS Industrial Engineering', 'BS Electronics Engineering', 'BS Education', 'BA Communication', 'Other'];
 
-export default function UserProfilePage() {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+type Form = { first_name: string; middle_name: string; last_name: string; course: string; year_level: string; contact_number: string };
+
+function PasswordCard() {
+  const [f, setF] = useState({ current: '', next: '', confirm: '' });
+  const [errors, setErrors] = useState<Partial<typeof f>>({});
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    fetchProfile();
-  }, []);
-
-  const fetchProfile = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/profile.php');
-      setProfile(response.data.data);
-    } catch (error) {
-      toast.error('Failed to fetch profile');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) return;
-
+    const er: Partial<typeof f> = {};
+    if (!f.current) er.current = 'Enter your current password';
+    if (f.next.length < 8 || !/[A-Za-z]/.test(f.next) || !/\d/.test(f.next)) er.next = 'At least 8 characters with a letter and a number';
+    if (f.confirm !== f.next) er.confirm = 'Passwords do not match';
+    setErrors(er);
+    if (Object.keys(er).length) return;
+    setSaving(true);
     try {
-      setSaving(true);
-      await axios.put('/api/profile.php', profile);
-      toast.success('Profile updated successfully');
-    } catch (error) {
-      toast.error('Failed to update profile');
+      await api.changePassword(f.current, f.next);
+      toast.success('Password changed');
+      setF({ current: '', next: '', confirm: '' });
+    } catch (err) {
+      const msg = errorMessage(err);
+      if (msg.toLowerCase().includes('current')) setErrors({ current: msg });
+      else toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader className="w-8 h-8 animate-spin text-blue-500" />
-      </div>
-    );
-  }
+  return (
+    <form onSubmit={submit} className="card space-y-4 p-6" noValidate>
+      <div className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-brand-700" /><h2 className="font-semibold">Change password</h2></div>
+      <PasswordField label="Current password" name="current" required autoComplete="current-password" value={f.current} error={errors.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
+      <PasswordField label="New password" name="next" required autoComplete="new-password" maxLength={72} value={f.next} error={errors.next} hint="8+ characters, with a letter and a number" onChange={(e) => setF({ ...f, next: e.target.value })} />
+      <PasswordField label="Confirm new password" name="confirm" required autoComplete="new-password" value={f.confirm} error={errors.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
+      <Button type="submit" variant="secondary" loading={saving} className="w-full">Update password</Button>
+    </form>
+  );
+}
 
-  if (!profile) {
-    return (
-      <div className="text-center py-12">
-        <User className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-        <h2 className="text-xl font-semibold text-gray-600">Profile not found</h2>
-      </div>
-    );
-  }
+export default function UserProfilePage() {
+  const { setUser } = useAuth();
+  const { data, error, loading, reload } = useLoad(() => api.profile(), []);
+  const [form, setForm] = useState<Form | null>(null);
+  const [errors, setErrors] = useState<Partial<Form>>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!data) return;
+    const u = data.user;
+    setForm({ first_name: u.first_name, middle_name: u.middle_name ?? '', last_name: u.last_name, course: u.course ?? '',
+      year_level: u.year_level ? String(u.year_level) : '', contact_number: u.contact_number ?? '' });
+  }, [data]);
+
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading || !data || !form) return <Spinner />;
+  const u = data.user;
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const er: Partial<Form> = {};
+    if (!form.first_name.trim() || !NAME.test(form.first_name.trim())) er.first_name = 'Enter a valid first name';
+    if (form.middle_name.trim() && !NAME.test(form.middle_name.trim())) er.middle_name = 'Letters only';
+    if (!form.last_name.trim() || !NAME.test(form.last_name.trim())) er.last_name = 'Enter a valid last name';
+    const phone = form.contact_number.replace(/[\s-]/g, '');
+    if (phone && !PHONE.test(phone)) er.contact_number = 'Use a PH mobile number, e.g. 09171234567';
+    setErrors(er);
+    if (Object.keys(er).length) return;
+    setSaving(true);
+    try {
+      const res = await api.updateProfile({
+        first_name: form.first_name.trim(), middle_name: form.middle_name.trim() || null, last_name: form.last_name.trim(),
+        course: form.course || null, year_level: form.year_level ? Number(form.year_level) : null, contact_number: phone || null,
+      });
+      setUser(res.data!.user);
+      toast.success('Profile saved');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="max-w-4xl mx-auto p-6">
-      <h1 className="text-3xl font-bold text-gray-900 mb-8">My Profile</h1>
-
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-white rounded-xl shadow-lg p-6"
-      >
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Student ID
-              </label>
-              <input
-                type="text"
-                value={profile.student_id}
-                disabled
-                className="w-full px-4 py-2 rounded-lg border bg-gray-50"
-              />
+    <div>
+      <PageHeader title="My profile" description="Keep your details up to date so the library can reach you." />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <div className="card flex flex-col gap-5 p-6 sm:flex-row sm:items-center">
+            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-brand-800 text-xl font-bold text-gold-400">{u.first_name[0]}{u.last_name[0]}</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-semibold text-slate-900">{fullName(u)}</p>
+              <p className="text-sm text-slate-500">{u.student_id} · {u.email}</p>
+              <p className="text-xs text-slate-400">Member since {fmtDate(u.created_at)}</p>
             </div>
+            <dl className="grid grid-cols-3 gap-4 text-center">
+              {[['On loan', data.stats.active_loans], ['Returned', data.stats.returned], ['Total', data.stats.total_borrowed]].map(([k, v]) => (
+                <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="text-xl font-bold text-slate-900">{v}</dd></div>
+              ))}
+            </dl>
+          </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Contact Number
-              </label>
-              <div className="relative">
-                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
-                <input
-                  type="tel"
-                  value={profile.contact_number}
-                  onChange={(e) => setProfile({ ...profile, contact_number: e.target.value })}
-                  className="w-full pl-12 pr-4 py-2 rounded-lg border focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
+          <form onSubmit={save} className="card space-y-5 p-6" noValidate>
+            <h2 className="font-semibold">Personal details</h2>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextField label="First name" name="first_name" required maxLength={50} value={form.first_name} onChange={set('first_name')} error={errors.first_name} />
+              <TextField label="Middle name" name="middle_name" maxLength={50} value={form.middle_name} onChange={set('middle_name')} error={errors.middle_name} />
+              <TextField label="Last name" name="last_name" required maxLength={50} value={form.last_name} onChange={set('last_name')} error={errors.last_name} />
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Course
-              </label>
-              <div className="relative">
-                <Book className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
-                <input
-                  type="text"
-                  value={profile.course}
-                  onChange={(e) => setProfile({ ...profile, course: e.target.value })}
-                  className="w-full pl-12 pr-4 py-2 rounded-lg border focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField label="Student ID" name="student_id" value={u.student_id} disabled hint="Contact the library to change this" />
+              <TextField label="Email" name="email" value={u.email} disabled />
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Year Level
-              </label>
-              <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
-                <select
-                  value={profile.year_level}
-                  onChange={(e) => setProfile({ ...profile, year_level: parseInt(e.target.value) })}
-                  className="w-full pl-12 pr-4 py-2 rounded-lg border focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  {[1, 2, 3, 4, 5].map((year) => (
-                    <option key={year} value={year}>
-                      {year}
-                    </option>
-                  ))}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="text-sm font-medium text-slate-700 sm:col-span-2">Course
+                <select className="field mt-1.5" value={form.course} onChange={set('course')}>
+                  <option value="">Select your course</option>
+                  {[...new Set([...courses, form.course].filter(Boolean))].map((c) => <option key={c}>{c}</option>)}
                 </select>
-              </div>
+              </label>
+              <label className="text-sm font-medium text-slate-700">Year level
+                <select className="field mt-1.5" value={form.year_level} onChange={set('year_level')}>
+                  <option value="">—</option>
+                  {[1, 2, 3, 4, 5].map((y) => <option key={y} value={y}>{['1st', '2nd', '3rd', '4th', '5th'][y - 1]} year</option>)}
+                </select>
+              </label>
             </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-2 px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-300"
-            >
-              {saving ? (
-                <>
-                  <Loader className="w-5 h-5 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Save className="w-5 h-5" />
-                  Save Changes
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </motion.div>
+            <TextField label="Mobile number" name="contact_number" type="tel" inputMode="tel" maxLength={16} placeholder="09171234567"
+              icon={<Phone className="h-4 w-4" />} value={form.contact_number} onChange={set('contact_number')} error={errors.contact_number} />
+            <div className="flex justify-end">
+              <Button type="submit" loading={saving}><Save className="h-4 w-4" /> Save changes</Button>
+            </div>
+          </form>
+        </div>
+        <div><PasswordCard /></div>
+      </div>
     </div>
   );
 }

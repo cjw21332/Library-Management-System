@@ -1,19 +1,8 @@
 <?php
 require_once 'config.php';
+method('POST');
 
-try {
-    session_unset();
-    session_destroy();
-    
-    echo json_encode([
-        'success' => true,
-        'message' => 'Logged out successfully'
-    ]);
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode([
-        'success' => false,
-        'error' => $e->getMessage()
-    ]);
-}
-?>
+$_SESSION = [];
+setcookie(session_name(), '', ['expires' => time() - 3600, 'path' => '/']);
+session_destroy();
+ok(null, 'Logged out');

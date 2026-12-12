@@ -1,139 +1,82 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { History, Clock, Calendar, CheckCircle, XCircle, Loader } from 'lucide-react';
-import axios from 'axios';
-import toast from 'react-hot-toast';
-import { format } from 'date-fns';
+import { useState } from 'react';
+import { History } from 'lucide-react';
+import { Badge, BookCover, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui';
+import { api } from '../lib/api';
+import { dueLabel, fmtDate, parseDate } from '../lib/format';
+import { useLoad } from '../lib/useLoad';
+import type { Loan } from '../types/api';
 
-interface BorrowingRecord {
-  id: string;
-  title: string;
-  author: string;
-  borrowed_at: string;
-  due_date: string;
-  returned_at: string | null;
-  status: string;
-  cover_url: string;
+const tabs = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'On loan' },
+  { id: 'overdue', label: 'Overdue' },
+  { id: 'returned', label: 'Returned' },
+] as const;
+
+function status(l: Loan) {
+  if (l.status === 'returned') {
+    const late = parseDate(l.returned_at!) > parseDate(l.due_date);
+    return <Badge tone={late ? 'amber' : 'green'}>{late ? 'Returned late' : 'Returned'}</Badge>;
+  }
+  const due = dueLabel(l.due_date);
+  return <Badge tone={due.tone}>{due.text}</Badge>;
 }
 
 export default function BorrowingHistoryPage() {
-  const [history, setHistory] = useState<BorrowingRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchHistory();
-  }, []);
-
-  const fetchHistory = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/history.php');
-      setHistory(response.data.data);
-    } catch (error) {
-      toast.error('Failed to fetch borrowing history');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader className="w-8 h-8 animate-spin text-blue-500" />
-      </div>
-    );
-  }
+  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('all');
+  const { data, error, loading, reload } = useLoad(() => api.loans(tab), [tab]);
+  const rows = data ?? [];
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-900 mb-8">Borrowing History</h1>
+    <div>
+      <PageHeader title="Borrowing history" description="Every book you've borrowed from the library." />
 
-      {history.length === 0 ? (
-        <div className="text-center py-12">
-          <History className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-          <h2 className="text-xl font-semibold text-gray-600">No borrowing history</h2>
-          <p className="text-gray-500">You haven't borrowed any books yet.</p>
-        </div>
+      <div className="mb-5 inline-flex rounded-xl bg-slate-100 p-1" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+            className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error ? <ErrorState message={error} onRetry={reload} /> : loading && !data ? <Spinner /> : rows.length === 0 ? (
+        <EmptyState icon={<History className="h-6 w-6" />} title="Nothing here yet">
+          {tab === 'all' ? "You haven't borrowed any books yet." : 'No loans in this category.'}
+        </EmptyState>
       ) : (
-        <div className="space-y-6">
-          {history.map((record) => (
-            <motion.div
-              key={record.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-all duration-300"
-            >
-              <div className="md:flex">
-                <div className="md:w-1/4 h-48 md:h-auto relative">
-                  <img
-                    src={record.cover_url || 'https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=500'}
-                    alt={record.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                
-                <div className="p-6 md:w-3/4">
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 className="text-xl font-semibold text-gray-900 mb-1">
-                        {record.title}
-                      </h3>
-                      <p className="text-gray-600">{record.author}</p>
+        <div className={`card overflow-hidden ${loading ? 'opacity-60' : ''}`}>
+          <table className="w-full text-left text-sm">
+            <thead className="hidden bg-slate-50 text-xs uppercase tracking-wide text-slate-500 sm:table-header-group">
+              <tr>
+                <th className="px-5 py-3 font-medium">Book</th>
+                <th className="px-5 py-3 font-medium">Borrowed</th>
+                <th className="px-5 py-3 font-medium">Due</th>
+                <th className="px-5 py-3 font-medium">Returned</th>
+                <th className="px-5 py-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((l) => (
+                <tr key={l.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-4 sm:table-row sm:p-0">
+                  <td className="flex w-full items-center gap-3 sm:w-auto sm:px-5 sm:py-3">
+                    <BookCover compact src={l.cover_url} title={l.title} className="h-12 w-8 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-900">{l.title}</p>
+                      <p className="truncate text-xs text-slate-500">{l.author}</p>
                     </div>
-                    <span
-                      className={`px-3 py-1 rounded-full text-sm font-medium ${
-                        record.status === 'returned'
-                          ? 'bg-green-100 text-green-800'
-                          : record.status === 'overdue'
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-blue-100 text-blue-800'
-                      }`}
-                    >
-                      {record.status.charAt(0).toUpperCase() + record.status.slice(1)}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="flex items-center text-gray-600">
-                      <Clock className="w-5 h-5 mr-2" />
-                      <div>
-                        <p className="text-sm font-medium">Borrowed</p>
-                        <p>{format(new Date(record.borrowed_at), 'MMM d, yyyy')}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center text-gray-600">
-                      <Calendar className="w-5 h-5 mr-2" />
-                      <div>
-                        <p className="text-sm font-medium">Due Date</p>
-                        <p>{format(new Date(record.due_date), 'MMM d, yyyy')}</p>
-                      </div>
-                    </div>
-
-                    {record.returned_at && (
-                      <div className="flex items-center text-gray-600">
-                        <CheckCircle className="w-5 h-5 mr-2 text-green-500" />
-                        <div>
-                          <p className="text-sm font-medium">Returned</p>
-                          <p>{format(new Date(record.returned_at), 'MMM d, yyyy')}</p>
-                        </div>
-                      </div>
-                    )}
-
-                    {record.status === 'overdue' && !record.returned_at && (
-                      <div className="flex items-center text-red-600">
-                        <XCircle className="w-5 h-5 mr-2" />
-                        <div>
-                          <p className="text-sm font-medium">Overdue</p>
-                          <p>Please return as soon as possible</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          ))}
+                  </td>
+                  <td className="w-full text-xs text-slate-500 sm:hidden">
+                    {fmtDate(l.borrowed_at)} → due {fmtDate(l.due_date)}{l.returned_at && ` · returned ${fmtDate(l.returned_at)}`}
+                  </td>
+                  <td className="hidden text-slate-500 sm:table-cell sm:px-5 sm:py-3">{fmtDate(l.borrowed_at)}</td>
+                  <td className="hidden text-slate-500 sm:table-cell sm:px-5 sm:py-3">{fmtDate(l.due_date)}</td>
+                  <td className="hidden text-slate-500 sm:table-cell sm:px-5 sm:py-3">{l.returned_at ? fmtDate(l.returned_at) : '—'}</td>
+                  <td className="sm:px-5 sm:py-3">{status(l)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

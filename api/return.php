@@ -1,60 +1,19 @@
 <?php
 require_once 'config.php';
+method('POST');
+$userId = requireAuth();
+$loanId = intField(body(), 'borrowing_id');
 
-header('Content-Type: application/json');
-
+$db = db();
+$db->beginTransaction();
 try {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $conn = getConnection();
-        
-        // Start transaction
-        $conn->beginTransaction();
-        
-        try {
-            // Update borrowing record
-            $stmt = $conn->prepare("
-                UPDATE borrowings 
-                SET status = 'returned', 
-                    returned_at = NOW() 
-                WHERE id = :borrowing_id 
-                AND user_id = :user_id 
-                AND status = 'active'
-            ");
-            $stmt->bindParam(':borrowing_id', $data['borrowing_id']);
-            $stmt->bindParam(':user_id', $_SESSION['user_id']);
-            $stmt->execute();
-            
-            if ($stmt->rowCount() === 0) {
-                throw new Exception('Invalid borrowing record');
-            }
-            
-            // Update book copy status
-            $stmt = $conn->prepare("
-                UPDATE book_copies bc
-                JOIN borrowings b ON b.book_copy_id = bc.id
-                SET bc.status = 'available'
-                WHERE b.id = :borrowing_id
-            ");
-            $stmt->bindParam(':borrowing_id', $data['borrowing_id']);
-            $stmt->execute();
-            
-            $conn->commit();
-            
-            echo json_encode([
-                'success' => true,
-                'message' => 'Book returned successfully'
-            ]);
-        } catch (Exception $e) {
-            $conn->rollBack();
-            throw $e;
-        }
-    }
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode([
-        'success' => false,
-        'error' => $e->getMessage()
-    ]);
+    $loan = query("SELECT book_copy_id FROM borrowings WHERE id = ? AND user_id = ? AND status = 'active' FOR UPDATE", [$loanId, $userId])->fetch();
+    if (!$loan) fail('That loan was not found or is already returned.', 404);
+    query("UPDATE borrowings SET status = 'returned', returned_at = NOW() WHERE id = ?", [$loanId]);
+    query("UPDATE book_copies SET status = 'available' WHERE id = ?", [$loan['book_copy_id']]);
+    $db->commit();
+} catch (Throwable $e) {
+    if ($db->inTransaction()) $db->rollBack();
+    throw $e;
 }
-?>
+ok(null, 'Book returned');
